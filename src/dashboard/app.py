@@ -12,6 +12,7 @@ import sqlite3
 from pathlib import Path
 
 import pandas as pd
+import plotly.express as px
 import streamlit as st
 
 try:
@@ -85,6 +86,38 @@ if not runs.empty:
     if not avg_throughput.empty:
         st.subheader("Average throughput by algorithm (candidates/sec)")
         st.bar_chart(avg_throughput)
+
+# --- Cracked credentials bubble view ---
+st.subheader("Cracked credentials - bubble view")
+cracked = runs[runs["outcome"] == "cracked"].copy()
+if cracked.empty:
+    st.caption("No cracked credentials yet.")
+else:
+    cracked["password_length"] = cracked["cracked_plaintext"].astype(str).str.len()
+    cracked["elapsed_seconds_plot"] = cracked["elapsed_seconds"].clip(lower=0.01)
+    fig = px.scatter(
+        cracked,
+        x="elapsed_seconds_plot",
+        y="algorithm",
+        size="password_length",
+        color="algorithm",
+        hover_data={
+            "username": True,
+            "cracked_plaintext": True,
+            "tool": True,
+            "elapsed_seconds": ":.2f",
+            "password_length": True,
+            "elapsed_seconds_plot": False,
+        },
+        log_x=True,
+        size_max=40,
+        title="Cracked passwords: time-to-crack (easy to hard, log scale) by algorithm",
+    )
+    fig.update_layout(
+        xaxis_title="Time to crack (seconds, log scale) - easier on the left",
+        yaxis_title="Algorithm",
+    )
+    st.plotly_chart(fig, use_container_width=True)
 
 # --- Pattern analysis (forensic correlation) ---
 st.subheader("Password pattern analysis (cracked plaintexts only)")

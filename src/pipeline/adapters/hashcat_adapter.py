@@ -60,6 +60,21 @@ class HashcatAdapter(ToolAdapter):
             cmd += list(extra_flags)
         return cmd
 
+    def build_command_bruteforce(self, hash_file: str, algorithm: str, mask: str,
+                                  extra_flags: Optional[list[str]] = None) -> list[str]:
+        if algorithm not in ALGO_TO_MODE:
+            raise ValueError(
+                f"hashcat does not support '{algorithm}' in this build "
+                f"(known-missing: yescrypt). Route this algorithm to JohnAdapter instead."
+            )
+        mode = ALGO_TO_MODE[algorithm]
+        cmd = [self.binary_path, "-m", str(mode), "-a", "3", "--username", hash_file, mask]
+        if self.potfile_path:
+            cmd += ["--potfile-path", self.potfile_path]
+        if extra_flags:
+            cmd += list(extra_flags)
+        return cmd
+
     def parse_result(self, stdout: str, stderr: str, returncode: int) -> tuple[str, Optional[float]]:
         # hashcat prints a "Status...........: <X>" line in its final summary
         # block; take the LAST match since progress updates can repeat it.

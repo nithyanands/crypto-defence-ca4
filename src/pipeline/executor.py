@@ -119,10 +119,69 @@ def run_two_pass_sha512crypt(hash_file: str, wordlist: str, hashcat_adapter, db_
     return ids
 
 
+def run_bruteforce(hash_file: str, mask: str, hashcat_adapter, db_path: str,
+                    timeout_seconds: int | None = None) -> list[int]:
+    """Genuine brute-force / keyspace search (-a 3) -- distinct from every
+    other run in this pipeline, which are all dictionary attacks (-a 0).
+    Only sane against a deliberately small, known-short demo hash; never
+    point this at the real Task 3 hash set or the full designed corpus."""
+    val_result = validate.validate_hash_file(hash_file, hashcat_adapter.supports)
+    if not val_result.ok:
+        print(f"[REJECTED] {hash_file}:")
+        for err in val_result.errors:
+            print(f"   - {err}")
+        return []
+
+    algorithm = val_result.entries[0].algorithm
+    command = hashcat_adapter.build_command_bruteforce(hash_file, algorithm, mask)
+
+    start_time = _now_iso()
+    result = hashcat_adapter.run(hash_file, wordlist=None, algorithm=algorithm,
+                                  command_override=command, timeout_seconds=timeout_seconds)
+    end_time = _now_iso()
+
+    cracked_map: dict[str, str] = {}
+    if result.outcome in ("cracked", "exhausted"):
+        cracked_map = hashcat_adapter.fetch_plaintext(hash_file, algorithm)
+
+    run_ids = []
+    for entry in val_result.entries:
+        if result.outcome == "error":
+            entry_outcome = "error"
+        elif entry.username in cracked_map:
+            entry_outcome = "cracked"
+        else:
+            entry_outcome = "exhausted"
+
+        run_id = logger.log_run(
+            db_path,
+            username=entry.username,
+            algorithm=entry.algorithm,
+            real_or_designed=entry.real_or_designed,
+            tool=hashcat_adapter.name,
+            tool_flags="-a 3 [brute-force]",
+            wordlist_used=f"mask:{mask}",
+            start_time=start_time,
+            end_time=end_time,
+            elapsed_seconds=result.elapsed_seconds,
+            throughput=result.throughput,
+            outcome=entry_outcome,
+            cracked_plaintext=cracked_map.get(entry.username),
+            notes=result.notes,
+        )
+        run_ids.append(run_id)
+
+    print(f"[{result.outcome.upper()}] {hash_file} via {hashcat_adapter.name} brute-force "
+          f"(mask={mask}) ({len(cracked_map)}/{len(val_result.entries)} cracked, "
+          f"{result.elapsed_seconds:.1f}s)")
+    return run_ids
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run one cracking pipeline pass")
     parser.add_argument("--hash-file", required=True)
-    parser.add_argument("--wordlist", required=True)
+    parser.add_argument("--wordlist", default=None,
+                         help="Required for dictionary mode; unused for brute-force mode")
     parser.add_argument("--tool", choices=["hashcat", "john"], required=True)
     parser.add_argument("--hashcat-path", default="hashcat.exe")
     parser.add_argument("--john-path", default="john.exe")
@@ -132,6 +191,10 @@ def main():
                          help="Run hashcat's -O then pure-kernel pass (sha512crypt only)")
     parser.add_argument("--override-wordlist-size", action="store_true",
                          help="Bypass the bcrypt/yescrypt wordlist-size guardrail")
+    parser.add_argument("--mode", choices=["dictionary", "bruteforce"], default="dictionary",
+                         help="dictionary (default, needs --wordlist) or bruteforce (needs --mask, hashcat only)")
+    parser.add_argument("--mask", default=None,
+                         help="Hashcat mask for --mode bruteforce, e.g. ?d?d?d?d?d?d for a 6-digit PIN")
     args = parser.parse_args()
 
     logger.init_db(args.db)
@@ -141,12 +204,26 @@ def main():
     else:
         adapter = JohnAdapter(binary_path=args.john_path, fork_count=args.john_fork)
 
-    if args.two_pass_sha512crypt:
+    if args.mode == "bruteforce":
+        if args.tool != "hashcat":
+            print("--mode bruteforce currently only supports --tool hashcat", file=sys.stderr)
+            sys.exit(1)
+        if not args.mask:
+            print("--mode bruteforce requires --mask", file=sys.stderr)
+            sys.exit(1)
+        run_bruteforce(args.hash_file, args.mask, adapter, args.db)
+    elif args.two_pass_sha512crypt:
         if args.tool != "hashcat":
             print("--two-pass-sha512crypt only applies to hashcat", file=sys.stderr)
             sys.exit(1)
+        if not args.wordlist:
+            print("--two-pass-sha512crypt requires --wordlist", file=sys.stderr)
+            sys.exit(1)
         run_two_pass_sha512crypt(args.hash_file, args.wordlist, adapter, args.db)
     else:
+        if not args.wordlist:
+            print("dictionary mode requires --wordlist", file=sys.stderr)
+            sys.exit(1)
         run_hash_file(args.hash_file, args.wordlist, adapter, args.db,
                        override_wordlist_size=args.override_wordlist_size)
 

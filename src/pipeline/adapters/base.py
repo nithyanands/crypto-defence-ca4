@@ -67,8 +67,9 @@ class ToolAdapter:
         raise NotImplementedError
 
     def run(self, hash_file: str, wordlist: str, algorithm: str,
-            extra_flags: Optional[list[str]] = None, timeout_seconds: Optional[int] = None) -> RunResult:
-        command = self.build_command(hash_file, wordlist, algorithm, extra_flags)
+            extra_flags: Optional[list[str]] = None, timeout_seconds: Optional[int] = None,
+            command_override: Optional[list[str]] = None) -> RunResult:
+        command = command_override if command_override is not None else self.build_command(hash_file, wordlist, algorithm, extra_flags)
         started = time.monotonic()
         try:
             proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
