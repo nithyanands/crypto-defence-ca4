@@ -416,10 +416,18 @@ with col2:
     if st.button("🔄 Refresh now", use_container_width=True):
         st.rerun()
     if AUTOREFRESH_AVAILABLE:
-        st_autorefresh(interval=5000, key="auto_refresh")
+        refresh_choice = st.selectbox(
+            "Auto-refresh",
+            ["Off", "Every 2 min", "Every 5 min"],
+            index=0,
+            key="auto_refresh_choice",
+            label_visibility="collapsed",
+        )
+        interval_ms = {"Off": None, "Every 2 min": 120_000, "Every 5 min": 300_000}[refresh_choice]
+        if interval_ms is not None:
+            st_autorefresh(interval=interval_ms, key="auto_refresh")
     else:
         st.caption("Install `streamlit-autorefresh` for auto-refresh; manual button above works regardless.")
-
 if not Path(DB_PATH).exists():
     st.warning(f"No evidence database found yet at `{DB_PATH}`. Run the pipeline first.")
     st.stop()
