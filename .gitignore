@@ -1,2 +1,4 @@
 ﻿__pycache__/
 *.pyc
+data/designed/livedemo_*.hashes
+evidence/dryrun_scratch.db
