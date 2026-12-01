@@ -121,6 +121,15 @@ def _chart_png(fig, height=300, width=380):
     return pio.to_image(_light(fig, height, width), format="png", scale=2)
 
 
+def _pdf_safe(text) -> str:
+    """fpdf2's built-in Helvetica font only supports Latin-1 - real evidence
+    data (usernames, cracked plaintexts, substitution notes) could contain a
+    character outside that range (smart quotes, em dashes, emoji) and crash
+    PDF generation at the worst possible moment. Replace anything that can't
+    be encoded instead of letting the export fail."""
+    return str(text).encode("latin-1", errors="replace").decode("latin-1")
+
+
 def _simple_table(pdf, df: pd.DataFrame, col_widths, font_size=8, max_rows=None):
     """Render a dataframe as a paginating fpdf2 table (header repeats on new pages)."""
     shown = df if max_rows is None else df.head(max_rows)
@@ -128,14 +137,14 @@ def _simple_table(pdf, df: pd.DataFrame, col_widths, font_size=8, max_rows=None)
     with pdf.table(col_widths=col_widths, text_align="LEFT") as table:
         row = table.row()
         for col in shown.columns:
-            row.cell(str(col))
+            row.cell(_pdf_safe(col))
         for _, r in shown.iterrows():
             row = table.row()
             for v in r:
-                row.cell("" if pd.isna(v) else str(v)[:40])
+                row.cell("" if pd.isna(v) else _pdf_safe(v)[:40])
     if max_rows is not None and len(df) > max_rows:
         pdf.set_font("Helvetica", "I", 8)
-        pdf.cell(0, 6, f"... and {len(df) - max_rows} more row(s) — see Raw Evidence tab for the full log.")
+        pdf.cell(0, 6, f"... and {len(df) - max_rows} more row(s) - see Raw Evidence tab for the full log.")
         pdf.ln(6)
 
 
